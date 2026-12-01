@@ -163,7 +163,7 @@
 </x-ui::combobox>
 
 <x-ui::icon-select wire:model="icon" clearable>
-    <x-ui::icon-select.option name="home" label="首页" />
+    <x-ui::icon-select.option name="house" label="首页" />
     <x-ui::icon-select.option name="settings" label="设置" />
 </x-ui::icon-select>
 
@@ -190,7 +190,7 @@
 </x-ui::field>
 ```
 
-## 5. 结构化数据组件（Tree / TreeSelect / Cascader / Transfer / DataTable / MediaPreview）
+## 5. 结构化数据组件与 Livewire DataTable（Tree / TreeSelect / Cascader / Transfer / MediaPreview / DataTable）
 
 ```blade
 {{-- Tree / TreeSelect / Cascader / Transfer：统一 :options 与 option-* 字段映射 --}}
@@ -208,51 +208,82 @@
     <x-ui::button variant="outline" x-on:click="openAt(0)">预览媒体（3 项）</x-ui::button>
 </x-ui::media-preview>
 
-{{-- DataTable：直接接收 Laravel 分页器 + 组合式自定义行 + 批量操作 --}}
-@php
-    $columns = [
-        ['key' => 'name', 'label' => '用户', 'sortable' => true],
-        ['key' => 'status', 'label' => '状态'],
-        ['key' => 'created_at', 'label' => '创建时间', 'sortable' => true, 'align' => 'right'],
-    ];
-@endphp
-
+{{-- DataTable：纯 Livewire 4 组合式数据表（可选搭配 Esoboy\Ui\Concerns\WithDataTable Trait） --}}
 <x-ui::data-table
-    :columns="$columns"
-    :rows="$users"
-    selectable
-    searchable
-    column-toggle
-    remote
-    livewire
-    :sort-by="$sortBy"
-    :sort-direction="$sortDirection"
-    x-on:sort="$wire.sort($event.detail.key, $event.detail.direction)"
-    x-on:search="$wire.set('search', $event.detail.query)"
+    wire:model="selected"
+    persist="users-table"
+    wire:loading.attr="data-loading"
+    wire:target="search, status, role, sort, perPage, gotoPage, nextPage, previousPage"
 >
-    <x-slot:toolbar>
-        <x-ui::button size="sm" wire:click="create">新建用户</x-ui::button>
-    </x-slot:toolbar>
+    <x-ui::data-table.filters
+        collapsible
+        default-collapsed
+        clearable
+        :active-count="$this->activeFilterCount"
+        :collapsed-active-count="$this->collapsedFilterCount"
+    >
+        <x-slot:primary>
+            <x-ui::input wire:model.live.debounce.300ms="search" size="sm" placeholder="搜索用户..." clearable />
+            <x-ui::select wire:model.live="status" size="sm" placeholder="状态" clearable>
+                <x-ui::select.option value="active">启用</x-ui::select.option>
+                <x-ui::select.option value="inactive">停用</x-ui::select.option>
+            </x-ui::select>
+        </x-slot:primary>
+        <x-slot:toolbar>
+            <x-ui::data-table.column-toggle />
+            <x-ui::button size="sm" wire:click="create">新建用户</x-ui::button>
+        </x-slot:toolbar>
+        <x-slot:collapsed>
+            <x-ui::select wire:model.live="role" size="sm" placeholder="角色" clearable>
+                <x-ui::select.option value="admin">管理员</x-ui::select.option>
+                <x-ui::select.option value="member">成员</x-ui::select.option>
+            </x-ui::select>
+        </x-slot:collapsed>
+    </x-ui::data-table.filters>
 
-    <x-slot:bulkActions>
-        <x-ui::button size="xs" variant="outline" status="danger" x-on:click="$wire.deleteSelected(selected)">
+    <x-ui::data-table.table>
+        <x-ui::data-table.columns>
+            <x-ui::data-table.column-select pin="start" />
+            <x-ui::data-table.column name="name" sortable :sorted="$sortBy === 'name'" :direction="$sortDirection" wire:click="sort('name')">
+                用户
+            </x-ui::data-table.column>
+            <x-ui::data-table.column name="status" hideable>状态</x-ui::data-table.column>
+            <x-ui::data-table.column name="created_at" align="right" hideable sortable :sorted="$sortBy === 'created_at'" :direction="$sortDirection" wire:click="sort('created_at')">
+                创建时间
+            </x-ui::data-table.column>
+        </x-ui::data-table.columns>
+
+        <x-ui::data-table.rows>
+            @forelse ($this->users as $user)
+                <x-ui::data-table.row :key="$user->id" wire:key="user-{{ $user->id }}">
+                    <x-ui::data-table.cell-select :value="$user->id" pin="start" />
+                    <x-ui::data-table.cell name="name">{{ $user->name }}</x-ui::data-table.cell>
+                    <x-ui::data-table.cell name="status">
+                        <x-ui::badge :status="$user->active ? 'success' : 'neutral'">
+                            {{ $user->active ? '启用' : '停用' }}
+                        </x-ui::badge>
+                    </x-ui::data-table.cell>
+                    <x-ui::data-table.cell name="created_at" align="right" numeric>
+                        {{ $user->created_at->toDateString() }}
+                    </x-ui::data-table.cell>
+                </x-ui::data-table.row>
+            @empty
+                <x-ui::data-table.empty>暂无符合条件的用户</x-ui::data-table.empty>
+            @endforelse
+        </x-ui::data-table.rows>
+    </x-ui::data-table.table>
+
+    <x-ui::data-table.selection-bar select-all-action="selectAllMatching" :total="$this->users->total()">
+        <x-ui::button size="xs" variant="outline" status="danger" wire:click="deleteSelected">
             批量删除
         </x-ui::button>
-    </x-slot:bulkActions>
+    </x-ui::data-table.selection-bar>
 
-    @foreach ($users as $user)
-        <x-ui::data-table.row :key="$user->id" :search-text="$user->name.' '.$user->email">
-            <x-ui::data-table.cell column="name">{{ $user->name }}</x-ui::data-table.cell>
-            <x-ui::data-table.cell column="status">
-                <x-ui::badge :status="$user->active ? 'success' : 'neutral'">
-                    {{ $user->active ? '启用' : '停用' }}
-                </x-ui::badge>
-            </x-ui::data-table.cell>
-            <x-ui::data-table.cell column="created_at" align="right">
-                {{ $user->created_at->toDateString() }}
-            </x-ui::data-table.cell>
-        </x-ui::data-table.row>
-    @endforeach
+    <x-ui::data-table.footer :paginator="$this->users" livewire>
+        <x-ui::data-table.count />
+        <x-ui::data-table.page-rows wire:model.live="perPage" :options="$this->perPageOptions()" />
+        <x-ui::data-table.pagination jumpable />
+    </x-ui::data-table.footer>
 </x-ui::data-table>
 ```
 
@@ -348,7 +379,7 @@
     <x-ui::trace.step title="检索知识库" state="running" duration="1.2s" open>
         命中 4 篇相关文档片段。
     </x-ui::trace.step>
-    <x-ui::trace.step title="生成总结" status="success" duration="0.8s" />
+    <x-ui::trace.step title="生成总结" state="completed" duration="0.8s" />
 </x-ui::trace>
 
 {{-- Carousel（原生 scroll-snap 轮播） --}}
@@ -515,7 +546,7 @@
 </x-ui::hover-card>
 
 <x-ui::tooltip>
-    <x-ui::tooltip.trigger><x-ui::button size="icon-sm" variant="ghost" aria-label="帮助"><x-ui::icon name="circle-help" size="sm" /></x-ui::button></x-ui::tooltip.trigger>
+    <x-ui::tooltip.trigger><x-ui::button size="icon-sm" variant="ghost" aria-label="帮助"><x-ui::icon name="circle-question-mark" size="sm" /></x-ui::button></x-ui::tooltip.trigger>
     <x-ui::tooltip.content side="top">查看快捷键说明</x-ui::tooltip.content>
 </x-ui::tooltip>
 
